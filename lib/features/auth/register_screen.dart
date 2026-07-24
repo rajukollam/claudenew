@@ -2,7 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../services/auth_service.dart';
 import '../../services/profile_creation_service.dart';
-
+import '../../services/profile_service.dart';
+import '../../services/user_session.dart';
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
 
@@ -73,6 +74,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
         fullName: name,
         email: email,
       );
+      final profile =
+    await ProfileService().getProfile(credential.user!.id);
+
+UserSession.instance.profile = profile;
 
       if (!mounted) return;
 

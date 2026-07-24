@@ -1,5 +1,7 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'user_session.dart';
+
 class AuthService {
   final SupabaseClient _supabase = Supabase.instance.client;
 
@@ -30,5 +32,6 @@ class AuthService {
 
   Future<void> signOut() async {
     await _supabase.auth.signOut();
+    UserSession.instance.clear();
   }
 }

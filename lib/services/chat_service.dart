@@ -41,6 +41,15 @@ class ChatService {
   Future<List<ChatModel>> chatList(
     String currentUserId,
   ) async {
+    final authenticatedUserId = _supabase.auth.currentUser?.id;
+    print('chatList authenticated user id: $authenticatedUserId');
+    print('chatList requested user id: $currentUserId');
+    if (authenticatedUserId != currentUserId) {
+      throw StateError(
+        'Chat list user does not match the authenticated Supabase user.',
+      );
+    }
+
     final connections = await _supabase
         .from('connections')
         .select()
@@ -48,9 +57,61 @@ class ChatService {
           'user1_id.eq.$currentUserId,user2_id.eq.$currentUserId',
         );
 
+    print('chatList($currentUserId) raw query result: $connections');
+
+    final conversationIds = connections
+        .map((connection) => connection['conversation_id'])
+        .whereType<String>()
+        .toList();
+    print('chatList($currentUserId) conversation IDs: $conversationIds');
+
+    if (conversationIds.isEmpty) {
+      print('chatList($currentUserId) final chat list: []');
+      return <ChatModel>[];
+    }
+
+    final conversations = await _supabase
+        .from('conversations')
+        .select('id')
+        .inFilter('id', conversationIds);
+    print('chatList($currentUserId) raw conversations query: $conversations');
+
+    final memberships = await _supabase
+        .from('conversation_members')
+        .select('conversation_id, user_id')
+        .eq('user_id', currentUserId)
+        .inFilter('conversation_id', conversationIds);
+    print(
+      'chatList($currentUserId) raw conversation_members query: '
+      '$memberships',
+    );
+
+    final readableConversationIds = (conversations as List)
+        .map((conversation) => conversation['id'])
+        .whereType<String>()
+        .toSet();
+    final memberConversationIds = (memberships as List)
+        .map((membership) => membership['conversation_id'])
+        .whereType<String>()
+        .toSet();
+
     List<ChatModel> chats = [];
 
     for (final connection in connections) {
+      print(
+        'chatList($currentUserId) connection id=${connection['id']}, '
+        'conversation id=${connection['conversation_id']}',
+      );
+      final conversationId = connection['conversation_id'];
+      if (conversationId is! String ||
+          !readableConversationIds.contains(conversationId) ||
+          !memberConversationIds.contains(conversationId)) {
+        print(
+          'chatList($currentUserId) skipping connection ${connection['id']}: '
+          'conversation is not readable by or does not include the user.',
+        );
+        continue;
+      }
       final partnerId =
           connection['user1_id'] == currentUserId
               ? connection['user2_id']
@@ -97,8 +158,36 @@ class ChatService {
       );
     });
 
+    print(
+      'chatList($currentUserId) final chat list: '
+      '${chats.map((chat) => {
+            'connection_id': chat.connectionId,
+            'conversation_id': chat.chatId,
+            'partner_id': chat.partnerId,
+            'partner_name': chat.partnerName,
+          }).toList()}',
+    );
+    print('chatList($currentUserId): ${chats.length} connection(s) found');
     return chats;
   }
+
+  /// Re-fetch the chat models whenever a connection involving the user is
+  /// inserted or updated. `stream` emits an initial snapshot as well.
+ Stream<List<ChatModel>> chatListStream(String currentUserId) async* {
+  // Initial load
+  yield await chatList(currentUserId);
+
+  // Realtime updates
+  yield* _supabase
+      .from('connections')
+      .stream(primaryKey: ['id'])
+      .map((rows) => rows.where(
+            (row) =>
+                row['user1_id'] == currentUserId ||
+                row['user2_id'] == currentUserId,
+          ).toList())
+      .asyncMap((_) => chatList(currentUserId));
+}
 
   // =========================
   // LOAD MESSAGES (realtime)
@@ -109,23 +198,37 @@ class ChatService {
   Stream<List<MessageModel>> messages({
     required String currentUserId,
     required String partnerId,
-  }) {
-    return Stream.fromFuture(
-      getConversationId(currentUserId, partnerId),
-    ).asyncExpand((conversationId) {
+  }) async* {
+    print(
+      'messages stream created: currentUser=$currentUserId, '
+      'partner=$partnerId',
+    );
+    try {
+      final conversationId = await getConversationId(currentUserId, partnerId);
+      print('messages stream conversation ID: $conversationId');
       if (conversationId == null) {
-        return Stream.value(<MessageModel>[]);
+        yield <MessageModel>[];
+        return;
       }
 
-      return _supabase
+      await for (final rows in _supabase
           .from('messages')
           .stream(primaryKey: ['id'])
           .eq('conversation_id', conversationId)
-          .order('sent_at', ascending: false)
-          .map(
-            (rows) => rows.map((e) => MessageModel.fromMap(e)).toList(),
-          );
-    });
+          .order('sent_at', ascending: false)) {
+        final messages = rows.map(MessageModel.fromMap).toList();
+        print(
+          'messages realtime event received: conversation=$conversationId, '
+          'messageCount=${messages.length}',
+        );
+        yield messages;
+      }
+    } finally {
+      print(
+        'messages stream disposed: currentUser=$currentUserId, '
+        'partner=$partnerId',
+      );
+    }
   }
 
   // =========================

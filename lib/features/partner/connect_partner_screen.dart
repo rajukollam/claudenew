@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../services/auth_service.dart';
+import '../../services/friend_request_service.dart';
 import '../../services/profile_service.dart';
 
 class ConnectPartnerScreen extends StatefulWidget {
@@ -14,6 +15,7 @@ class ConnectPartnerScreen extends StatefulWidget {
 class _ConnectPartnerScreenState extends State<ConnectPartnerScreen> {
   final ProfileService _profileService = ProfileService();
   final AuthService _authService = AuthService();
+  final FriendRequestService _friendRequestService = FriendRequestService();
 
   final TextEditingController codeController = TextEditingController();
 
@@ -81,16 +83,29 @@ class _ConnectPartnerScreenState extends State<ConnectPartnerScreen> {
     });
 
     try {
-      final partner = await _profileService.findPartnerByCode(code);
+      final partner = await _profileService.findPartnerByCode(
+        inviteCode: code,
+        currentUserId: user.id,
+      );
 
       if (partner == null) {
-        showMessage("Invite code not found.");
+        showMessage('No user found with this invite code');
+        return;
+      }
+      final alreadyConnected =
+          await _friendRequestService.hasAcceptedConnection(
+        currentUserId: user.id,
+        searchedUserId: partner.uid,
+        friendCode: code,
+      );
+      if (alreadyConnected) {
+        showMessage('User is already connected');
         return;
       }
 
-      await _profileService.connectPartners(
-        currentUid: user.id,
-        partnerUid: partner.uid,
+      await _friendRequestService.sendRequest(
+        senderId: user.id,
+        receiverId: partner.uid,
       );
 
       if (!mounted) return;

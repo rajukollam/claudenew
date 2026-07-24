@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../models/chat_model.dart';
+import '../../models/friend_request_model.dart';
 import '../../services/auth_service.dart';
 import '../../services/chat_service.dart';
 import '../../core/utils/date_formatter.dart';
@@ -17,7 +18,8 @@ class ChatListScreen extends StatefulWidget {
   State<ChatListScreen> createState() => _ChatListScreenState();
 }
 
-class _ChatListScreenState extends State<ChatListScreen> {
+class _ChatListScreenState extends State<ChatListScreen>
+    with AutomaticKeepAliveClientMixin {
   final AuthService _authService = AuthService();
   final ChatService _chatService = ChatService();
   final FriendRequestService _friendRequestService =
@@ -25,6 +27,10 @@ class _ChatListScreenState extends State<ChatListScreen> {
 
   final TextEditingController _searchController =
       TextEditingController();
+  int _chatListRefresh = 0;
+
+  @override
+  bool get wantKeepAlive => true;
 
   @override
   void dispose() {
@@ -34,6 +40,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final currentUser = _authService.currentUser;
 
     if (currentUser == null) {
@@ -72,10 +79,8 @@ class _ChatListScreenState extends State<ChatListScreen> {
                   ),
                 ),
                 const SizedBox(width: 8),
-               FutureBuilder(
-  future: _friendRequestService.incomingRequests(
-    currentUser.id,
-  ),
+               StreamBuilder<List<FriendRequestModel>>(
+  stream: _friendRequestService.incomingRequestsStream(currentUser.id),
   builder: (context, snapshot) {
     final count = snapshot.data?.length ?? 0;
 
@@ -85,13 +90,18 @@ class _ChatListScreenState extends State<ChatListScreen> {
         IconButton(
           tooltip: 'Requests',
           icon: const Icon(Icons.mail_outline),
-          onPressed: () {
-            Navigator.push(
+          onPressed: () async {
+            final accepted = await Navigator.push<bool>(
               context,
               MaterialPageRoute(
                 builder: (_) => RequestsScreen(),
               ),
             );
+            if (accepted == true && mounted) {
+              // A new key tears down any retained StreamBuilder subscription
+              // before querying the newly-created connection again.
+              setState(() => _chatListRefresh++);
+            }
           },
         ),
         if (count > 0)
@@ -187,8 +197,9 @@ class _ChatListScreenState extends State<ChatListScreen> {
           const SizedBox(height: 12),
 
           Expanded(
-                        child: FutureBuilder<List<ChatModel>>(
-              future: _chatService.chatList(currentUser.id),
+                        child: StreamBuilder<List<ChatModel>>(
+              key: ValueKey('chat-list-${currentUser.id}-$_chatListRefresh'),
+              stream: _chatService.chatListStream(currentUser.id),
               builder: (context, snapshot) {
                 if (snapshot.connectionState ==
                     ConnectionState.waiting) {
@@ -218,6 +229,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
 }).toList();
 
                return ListView.builder(
+  key: const PageStorageKey('chat-list'),
   padding: const EdgeInsets.only(
     top: 4,
     bottom: 20,

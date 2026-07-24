@@ -31,6 +31,7 @@ class _HomeScreenState extends State<HomeScreen> {
   AppLifecycleManager? _lifecycleManager;
 
   int selectedIndex = 0;
+  final PageController _pageController = PageController(keepPage: true);
 
   late final List<Widget> pages = [
     const HomePage(),
@@ -62,6 +63,7 @@ void initState() {
 @override
 void dispose() {
   _lifecycleManager?.stop();
+  _pageController.dispose();
   super.dispose();
 }
   
@@ -75,11 +77,9 @@ void dispose() {
       ? null
       : IconButton(
           icon: const Icon(Icons.arrow_back),
-          onPressed: () {
-            setState(() {
-              selectedIndex = 0;
-            });
-          },
+         onPressed: () {
+  _switchToPage(0);
+},
         ),
         title: const Text('SoulSync ❤️'),
         actions: [
@@ -105,15 +105,32 @@ void dispose() {
   ),
 ],
       ),
-     body: pages[selectedIndex],
+   body: PageView(
+  controller: _pageController,
+  physics: const BouncingScrollPhysics(),
+  onPageChanged: (index) {
+    setState(() {
+      selectedIndex = index;
+    });
+  },
+  children: pages,
+),
       bottomNavigationBar: FloatingNavBar(
         currentIndex: selectedIndex,
-        onTap: (i) {
-          setState(() {
-            selectedIndex = i;
-          });
-        },
+       onTap: (i) {
+  _switchToPage(i);
+},
       ),
+    );
+  }
+
+  void _switchToPage(int index) {
+    if (index == selectedIndex || !_pageController.hasClients) return;
+
+    _pageController.animateToPage(
+      index,
+      duration: const Duration(milliseconds: 420),
+      curve: Curves.easeOutCubic,
     );
   }
 }

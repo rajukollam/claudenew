@@ -1,14 +1,14 @@
 class FriendRequestModel {
   final String id;
-  final String fromUserId;
-  final String toUserId;
+  final String senderId;
+  final String receiverId;
   final String status;
   final DateTime? createdAt;
 
   FriendRequestModel({
     required this.id,
-    required this.fromUserId,
-    required this.toUserId,
+    required this.senderId,
+    required this.receiverId,
     required this.status,
     required this.createdAt,
   });
@@ -16,8 +16,8 @@ class FriendRequestModel {
   factory FriendRequestModel.fromMap(Map<String, dynamic> data) {
     return FriendRequestModel(
       id: data['id'] ?? '',
-      fromUserId: data['from_user_id'] ?? '',
-      toUserId: data['to_user_id'] ?? '',
+      senderId: data['sender_id'] ?? '',
+      receiverId: data['receiver_id'] ?? '',
       status: data['status'] ?? 'pending',
       createdAt: data['created_at'] != null
           ? DateTime.parse(data['created_at'])
@@ -28,8 +28,8 @@ class FriendRequestModel {
   Map<String, dynamic> toMap() {
     return {
       'id': id,
-      'from_user_id': fromUserId,
-      'to_user_id': toUserId,
+      'sender_id': senderId,
+      'receiver_id': receiverId,
       'status': status,
       'created_at': createdAt?.toIso8601String(),
     };

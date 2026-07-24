@@ -48,11 +48,17 @@ class ProfileService {
   }
 
   /// Find partner using invite code
-  Future<UserProfileModel?> findPartnerByCode(String inviteCode) async {
+  Future<UserProfileModel?> findPartnerByCode({
+    required String inviteCode,
+    required String currentUserId,
+  }) async {
+    final normalizedCode = inviteCode.trim().toUpperCase();
+    if (normalizedCode.isEmpty) return null;
     final result = await _supabase
         .from('profiles')
         .select()
-        .eq('invite_code', inviteCode.trim().toUpperCase())
+        .eq('invite_code', normalizedCode)
+        .neq('id', currentUserId)
         .maybeSingle();
 
     if (result == null) return null;

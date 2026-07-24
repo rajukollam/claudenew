@@ -1,19 +1,26 @@
 import '../../services/auth_service.dart';
-import '../../services/user_service.dart';
 import '../../models/friend_request_model.dart';
 import 'package:flutter/material.dart';
 
 import '../../models/user_profile_model.dart';
 import '../../services/friend_request_service.dart';
+import '../../services/profile_service.dart';
 
-class RequestsScreen extends StatelessWidget {
+class RequestsScreen extends StatefulWidget {
   RequestsScreen({super.key});
 
+  @override
+  State<RequestsScreen> createState() => _RequestsScreenState();
+}
+
+class _RequestsScreenState extends State<RequestsScreen> {
   final FriendRequestService _friendRequestService =
       FriendRequestService();
 
- final AuthService _authService = AuthService();
-final UserService _userService = UserService();
+  final AuthService _authService = AuthService();
+  final ProfileService _profileService = ProfileService();
+  final Set<String> _acceptedRequestIds = <String>{};
+  final Set<String> _processingRequestIds = <String>{};
   @override
   Widget build(BuildContext context) {
     final currentUserId = _authService.currentUser!.id;
@@ -21,10 +28,8 @@ final UserService _userService = UserService();
       appBar: AppBar(
         title: const Text("Connection Requests"),
       ),
-      body: FutureBuilder<List<FriendRequestModel>>(
-       future: _friendRequestService.incomingRequests(
-          currentUserId,
-        ),
+      body: StreamBuilder<List<FriendRequestModel>>(
+       stream: _friendRequestService.incomingRequestsStream(currentUserId),
         builder: (context, snapshot) {
           if (snapshot.connectionState ==
               ConnectionState.waiting) {
@@ -43,7 +48,22 @@ final UserService _userService = UserService();
             );
           }
 
-          final requests = snapshot.data!;
+          // Hide a request immediately after the RPC succeeds. Realtime will
+          // shortly deliver the same accepted row, but this prevents the badge
+          // and list from waiting on the round trip.
+          final requests = snapshot.data!
+              .where((request) => !_acceptedRequestIds.contains(request.id))
+              .toList();
+
+          if (requests.isEmpty) {
+            return const Center(
+              child: Text(
+                'No pending requests ❤️',
+                style: TextStyle(fontSize: 18),
+              ),
+            );
+          }
+
           return ListView.builder(
             padding: const EdgeInsets.all(16),
             itemCount: requests.length,
@@ -52,8 +72,8 @@ final UserService _userService = UserService();
 
               
                 return FutureBuilder<UserProfileModel?>(
-  future: _userService.getUser(
-    request.fromUserId,
+  future: _profileService.getProfile(
+    request.senderId,
   ),
                   builder: (context, userSnapshot) {
                    if (userSnapshot.connectionState ==
@@ -121,12 +141,45 @@ final user = userSnapshot.data!;
 
           Expanded(
             child: FilledButton(
-              onPressed: () async {
-                await _friendRequestService.acceptRequest(
-                  requestId: request.id,
-                  currentUserId: currentUserId,
-                 otherUserId: request.fromUserId,
-                );
+              onPressed: _processingRequestIds.contains(request.id)
+                  ? null
+                  : () async {
+                final currentUserId = _authService.currentUser?.id;
+                print('Accept button pressed');
+                print('Request ID: ${request.id}');
+                print('Current User: $currentUserId');
+                try {
+                  setState(() {
+                    _processingRequestIds.add(request.id);
+                  });
+                  final result = await _friendRequestService.acceptRequest(
+                    requestId: request.id,
+                  );
+                  print(
+                    'accepted request ${request.id}; '
+                    'conversation=${result['conversation_id']}, '
+                    'connection=${result['connection_id']}',
+                  );
+                  if (!mounted) return;
+                  setState(() {
+                    _acceptedRequestIds.add(request.id);
+                    _processingRequestIds.remove(request.id);
+                  });
+                  Navigator.of(context).pop(true);
+                } catch (error, stackTrace) {
+                  print('Accept request failed: $error');
+                  print('Accept request stack trace: $stackTrace');
+                  if (mounted) {
+                    setState(() {
+                      _processingRequestIds.remove(request.id);
+                    });
+                  }
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text(error.toString())),
+                    );
+                  }
+                }
               },
               child: const Text("Accept"),
             ),

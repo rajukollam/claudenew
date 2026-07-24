@@ -12,24 +12,13 @@ class AuthGate extends StatelessWidget {
     return StreamBuilder<AuthState>(
       stream: Supabase.instance.client.auth.onAuthStateChange,
       builder: (context, snapshot) {
-        // Show loading while checking auth state
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Scaffold(
-            body: Center(
-              child: CircularProgressIndicator(),
-            ),
-          );
-        }
-
         final user = Supabase.instance.client.auth.currentUser;
 
-        // User is logged in
-        if (user != null) {
-          return const HomeScreen();
+        if (user == null) {
+          return const LoginScreen();
         }
 
-        // User is not logged in
-        return const LoginScreen();
+        return const HomeScreen();
       },
     );
   }

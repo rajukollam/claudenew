@@ -25,15 +25,26 @@ class ProfileScreen extends StatelessWidget {
     }
 
     return Scaffold(
-      body: StreamBuilder<UserProfileModel?>(
-        stream: _profileService.profileStream(user.id),
+      body: FutureBuilder<UserProfileModel?>(
+        future: _profileService.getProfile(user.id),
         builder: (context, snapshot) {
+          // Loading
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(
               child: CircularProgressIndicator(),
             );
           }
 
+          // Error
+          if (snapshot.hasError) {
+            return Center(
+              child: Text(
+                "Error: ${snapshot.error}",
+              ),
+            );
+          }
+
+          // No profile found
           if (!snapshot.hasData || snapshot.data == null) {
             return const Center(
               child: Text("Profile not found"),
@@ -44,7 +55,9 @@ class ProfileScreen extends StatelessWidget {
 
           final fullName =
               profile.fullName.isEmpty ? 'No Name' : profile.fullName;
+
           final bio = profile.bio;
+
           final inviteCode =
               profile.inviteCode.isEmpty ? 'N/A' : profile.inviteCode;
 
@@ -82,7 +95,7 @@ class ProfileScreen extends StatelessWidget {
                     ),
                   ),
 
-                  if (bio.toString().isNotEmpty) ...[
+                  if (bio != null && bio.isNotEmpty) ...[
                     const SizedBox(height: 16),
                     Text(
                       bio,

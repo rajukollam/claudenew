@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../../models/user_profile_model.dart';
-import '../../services/user_service.dart';
 import '../../services/auth_service.dart';
 import '../../services/friend_request_service.dart';
+import '../../services/profile_service.dart';
 
 
 class SearchUsersScreen extends StatefulWidget {
@@ -14,7 +14,7 @@ class SearchUsersScreen extends StatefulWidget {
 }
 
 class _SearchUsersScreenState extends State<SearchUsersScreen> {
-  final UserService _userService = UserService();
+  final ProfileService _profileService = ProfileService();
  final AuthService _authService = AuthService();
   final TextEditingController _controller = TextEditingController();
   final FriendRequestService _friendRequestService = FriendRequestService();
@@ -43,17 +43,49 @@ class _SearchUsersScreenState extends State<SearchUsersScreen> {
   _requestSent = false;
 });
 
-    final result = await _userService.findByInviteCode(code);
+    final currentUser = _authService.currentUser;
+    if (currentUser == null) return;
 
-    setState(() {
-      _loading = false;
-
-      if (result == null) {
-        _error = "No user found.";
-      } else {
-        _user = result;
+    try {
+      final ownProfile = await _profileService.getProfile(currentUser.id);
+      if (ownProfile?.inviteCode.trim().toUpperCase() == code) {
+        if (!mounted) return;
+        setState(() {
+          _loading = false;
+          _error = 'You cannot connect with yourself';
+        });
+        return;
       }
-    });
+
+      final result = await _profileService.findPartnerByCode(
+        inviteCode: code,
+        currentUserId: currentUser.id,
+      );
+      final alreadyConnected = result != null
+          ? await _friendRequestService.hasAcceptedConnection(
+              currentUserId: currentUser.id,
+              searchedUserId: result.uid,
+              friendCode: code,
+            )
+          : false;
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        if (result == null) {
+          _error = 'No user found with this invite code';
+        } else if (alreadyConnected) {
+          _error = 'User is already connected';
+        } else {
+          _user = result;
+        }
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = 'Unable to search for this invite code. Please try again.';
+      });
+    }
   }
 
   @override
@@ -119,6 +151,9 @@ class _SearchUsersScreenState extends State<SearchUsersScreen> {
                     children: [
                       CircleAvatar(
                         radius: 36,
+                        backgroundImage: _user!.photoUrl.isNotEmpty
+                            ? NetworkImage(_user!.photoUrl)
+                            : null,
                         child: Text(
                           _user!.fullName.isNotEmpty
                               ? _user!.fullName[0].toUpperCase()
@@ -134,6 +169,7 @@ class _SearchUsersScreenState extends State<SearchUsersScreen> {
                         ),
                       ),
                       const SizedBox(height: 6),
+                      Text('Invite code: ${_user!.inviteCode}'),
                      const SizedBox(height: 20),
                       SizedBox(
   width: double.infinity,
@@ -157,8 +193,8 @@ class _SearchUsersScreenState extends State<SearchUsersScreen> {
   return;
 }
       await _friendRequestService.sendRequest(
-  fromUserId: currentUser.id,
-  toUserId: _user!.uid,
+  senderId: currentUser.id,
+  receiverId: _user!.uid,
 );
 
         if (!mounted) return;

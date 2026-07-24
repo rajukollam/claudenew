@@ -7,6 +7,9 @@ class UserProfileModel {
   final String inviteCode;
   final DateTime? dateOfBirth;
   final String activeSoulConnectionId;
+  final String? partnerId;
+  final bool isCoupled;
+  final DateTime? relationshipDate;
 
   // Presence fields
   final bool online;
@@ -21,6 +24,9 @@ class UserProfileModel {
     required this.inviteCode,
     required this.dateOfBirth,
     required this.activeSoulConnectionId,
+    this.partnerId,
+    this.isCoupled = false,
+    this.relationshipDate,
     this.online = false,
     this.lastSeen,
   });
@@ -37,6 +43,9 @@ class UserProfileModel {
           ? DateTime.parse(data['date_of_birth'])
           : null,
       activeSoulConnectionId: data['active_soul_connection_id'] ?? '',
+      partnerId: data['partner_id'],
+      isCoupled: data['is_coupled'] ?? false,
+      relationshipDate: data['relationship_date'] != null ? DateTime.parse(data['relationship_date']) : null,
       online: data['online'] ?? false,
       lastSeen: data['last_seen'] != null
           ? DateTime.parse(data['last_seen'])
@@ -54,6 +63,9 @@ class UserProfileModel {
       'invite_code': inviteCode,
       'date_of_birth': dateOfBirth?.toIso8601String(),
       'active_soul_connection_id': activeSoulConnectionId,
+      'partner_id': partnerId,
+      'is_coupled': isCoupled,
+      'relationship_date': relationshipDate?.toIso8601String(),
       'online': online,
       'last_seen': lastSeen?.toIso8601String(),
     };

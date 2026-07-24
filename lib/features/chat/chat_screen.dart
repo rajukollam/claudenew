@@ -31,6 +31,40 @@ class _ChatScreenState extends State<ChatScreen> {
   final _userService = UserService();
 
   bool _isSending = false;
+  late String _currentUserId;
+  late Stream<List<MessageModel>> _messagesStream;
+  late Stream<UserProfileModel?> _partnerStream;
+  int _messageBuilderRebuildCount = 0;
+  String? _lastReceiptSnapshot;
+
+  @override
+  void initState() {
+    super.initState();
+    _currentUserId = _authService.currentUser?.id ?? '';
+    _messagesStream = _createMessagesStream();
+    _partnerStream = _userService.userStream(widget.partnerId);
+  }
+
+  @override
+  void didUpdateWidget(covariant ChatScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.partnerId != widget.partnerId) {
+      _messagesStream = _createMessagesStream();
+      _partnerStream = _userService.userStream(widget.partnerId);
+      _lastReceiptSnapshot = null;
+    }
+  }
+
+  Stream<List<MessageModel>> _createMessagesStream() {
+    print(
+      'ChatScreen creating messages stream: currentUser=$_currentUserId, '
+      'partner=${widget.partnerId}',
+    );
+    return _chatService.messages(
+      currentUserId: _currentUserId,
+      partnerId: widget.partnerId,
+    );
+  }
 
   Future<void> _sendMessage() async {
     final text = _composerController.text.trim();
@@ -48,7 +82,9 @@ class _ChatScreenState extends State<ChatScreen> {
         partnerId: widget.partnerId,
         text: text,
       );
-    } catch (_) {
+    } catch (error, stackTrace) {
+      print('send message failed: $error');
+      print('send message stack trace: $stackTrace');
       if (mounted) {
         _composerController.text = text;
 
@@ -69,6 +105,10 @@ class _ChatScreenState extends State<ChatScreen> {
 
   @override
   void dispose() {
+    print(
+      'ChatScreen disposed: currentUser=$_currentUserId, '
+      'partner=${widget.partnerId}',
+    );
     _composerController.dispose();
     super.dispose();
   }
@@ -88,7 +128,7 @@ class _ChatScreenState extends State<ChatScreen> {
         centerTitle: false,
         titleSpacing: 0,
         title: StreamBuilder<UserProfileModel?>(
-  stream: _userService.userStream(widget.partnerId),
+  stream: _partnerStream,
   builder: (context, snapshot) {
     final partner = snapshot.data;
 
@@ -178,11 +218,14 @@ class _ChatScreenState extends State<ChatScreen> {
         children: [
           Expanded(
             child: StreamBuilder<List<MessageModel>>(
-              stream: _chatService.messages(
-                currentUserId: currentUser.id,
-                partnerId: widget.partnerId,
-              ),
+              stream: _messagesStream,
               builder: (context, snapshot) {
+                _messageBuilderRebuildCount++;
+                print(
+                  'messages StreamBuilder rebuild #$_messageBuilderRebuildCount: '
+                  'state=${snapshot.connectionState}, '
+                  'messages=${snapshot.data?.length ?? 0}',
+                );
                 if (snapshot.hasError) {
                   return const _ChatErrorState();
                 }
@@ -195,7 +238,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
                 final messages = snapshot.data!;
 
-                _markReceivedMessagesSeen(
+                _scheduleReceiptSync(
                   currentUser.id,
                   widget.partnerId,
                   messages,
@@ -209,17 +252,22 @@ class _ChatScreenState extends State<ChatScreen> {
 
                 return ListView.builder(
                   reverse: true,
+                  physics: const ClampingScrollPhysics(),
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
                   padding: const EdgeInsets.symmetric(vertical: 12),
                   itemCount: messages.length,
                   itemBuilder: (context, index) {
                     final message = messages[index];
 
-                   return MessageBubble(
-  message: message,
-  isMine: message.senderId == currentUser.id,
-  isSeenByPartner: message.isSeenBy(widget.partnerId),
-  isDeliveredToPartner: message.isDeliveredTo(widget.partnerId),
-);
+                    return MessageBubble(
+                      key: ValueKey(message.id),
+                      message: message,
+                      isMine: message.senderId == currentUser.id,
+                      isSeenByPartner: message.isSeenBy(widget.partnerId),
+                      isDeliveredToPartner:
+                          message.isDeliveredTo(widget.partnerId),
+                    );
                   },
                 );
               },
@@ -235,33 +283,50 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
-  void _markReceivedMessagesSeen(
+  void _scheduleReceiptSync(
     String currentUserId,
     String partnerId,
     List<MessageModel> messages,
   ) {
+    final receiptSnapshot = messages
+        .where((message) =>
+            message.senderId != currentUserId &&
+            (!message.isDeliveredTo(currentUserId) ||
+                !message.isSeenBy(currentUserId)))
+        .map((message) =>
+            '${message.id}:${message.deliveredTo}:${message.seenBy}')
+        .join('|');
+
+    if (receiptSnapshot.isEmpty || receiptSnapshot == _lastReceiptSnapshot) {
+      return;
+    }
+    _lastReceiptSnapshot = receiptSnapshot;
+
     WidgetsBinding.instance.addPostFrameCallback((_) {
-  _chatService
-      .markReceivedMessagesDelivered(
-        currentUserId: currentUserId,
-        partnerId: partnerId,
-        messages: messages,
-      )
-      .then((_) {
-        return _chatService.markReceivedMessagesSeen(
-          currentUserId: currentUserId,
-          partnerId: partnerId,
-          messages: messages,
-        );
-      })
-      .then((_) {
-        return _chatService.resetUnreadCount(
-          currentUserId: currentUserId,
-          partnerId: partnerId,
-        );
-      })
-      .catchError((_) {});
-});
+      _chatService
+          .markReceivedMessagesDelivered(
+            currentUserId: currentUserId,
+            partnerId: partnerId,
+            messages: messages,
+          )
+          .then((_) {
+            return _chatService.markReceivedMessagesSeen(
+              currentUserId: currentUserId,
+              partnerId: partnerId,
+              messages: messages,
+            );
+          })
+          .then((_) {
+            return _chatService.resetUnreadCount(
+              currentUserId: currentUserId,
+              partnerId: partnerId,
+            );
+          })
+          .catchError((error, stackTrace) {
+            print('message receipt sync failed: $error');
+            print('message receipt sync stack trace: $stackTrace');
+          });
+    });
   }
 }
 class _MessageComposer extends StatelessWidget {

@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../../services/auth_service.dart';
 import 'register_screen.dart';
-
+import 'auth_gate.dart';
+import '../../services/profile_service.dart';
+import '../../services/user_session.dart';
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
 
@@ -12,6 +14,7 @@ class LoginScreen extends StatefulWidget {
 
 class _LoginScreenState extends State<LoginScreen> {
   final AuthService _authService = AuthService();
+  final ProfileService _profileService = ProfileService();
 
   final TextEditingController emailController = TextEditingController();
   final TextEditingController passwordController = TextEditingController();
@@ -44,17 +47,30 @@ class _LoginScreenState extends State<LoginScreen> {
     });
 
     try {
-      await _authService.signIn(
-        email: email,
-        password: password,
-      );
+     final auth = await _authService.signIn(
+  email: email,
+  password: password,
+);
+
+final user = auth.user!;
+
+final profile = await _profileService.getProfile(user.id);
+
+UserSession.instance.profile = profile;
 
       if (!mounted) return;
 
-      showMessage("Welcome back ❤️");
+     showMessage("Welcome back ❤️");
 
-      // AuthGate will automatically navigate
-      Navigator.popUntil(context, (route) => route.isFirst);
+if (!mounted) return;
+
+Navigator.pushAndRemoveUntil(
+  context,
+  MaterialPageRoute(
+    builder: (_) => const AuthGate(),
+  ),
+  (route) => false,
+);
     } catch (e) {
       showMessage(getErrorMessage(e.toString()));
     }
