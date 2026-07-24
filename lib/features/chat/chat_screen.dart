@@ -274,10 +274,13 @@ class _ChatScreenState extends State<ChatScreen> {
             ),
           ),
           _MessageComposer(
-            controller: _composerController,
-            isSending: _isSending,
-            onSend: _sendMessage,
-          ),
+  controller: _composerController,
+  isSending: _isSending,
+  onSend: _sendMessage,
+  onAttachmentPressed: () {
+  print("📎 Attachment button tapped");
+},
+),
         ],
       ),
     );
@@ -334,11 +337,14 @@ class _MessageComposer extends StatelessWidget {
     required this.controller,
     required this.isSending,
     required this.onSend,
+    required this.onAttachmentPressed,
   });
 
   final TextEditingController controller;
   final bool isSending;
   final VoidCallback onSend;
+  final VoidCallback onAttachmentPressed;
+  
 
   @override
   Widget build(BuildContext context) {
@@ -348,7 +354,13 @@ class _MessageComposer extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
         child: Row(
           children: [
+            IconButton(
+  tooltip: 'Attachments',
+  onPressed: onAttachmentPressed,
+  icon: const Icon(Icons.attach_file_rounded),
+),
             Expanded(
+
               child: TextField(
                 controller: controller,
                 minLines: 1,
