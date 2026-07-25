@@ -1,4 +1,13 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Required for image_picker's Camera source (status photos, chat photos). -->
+    <uses-permission android:name="android.permission.CAMERA"/>
+    <!-- Required for gallery/file access on Android 12L (API 32) and below. -->
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
+    <!-- Required for gallery access on Android 13+ (API 33+). -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO"/>
+    <!-- Camera is used but not strictly required (gallery/document upload still works without it). -->
+    <uses-feature android:name="android.hardware.camera" android:required="false"/>
     <application
         android:label="couple_app"
         android:name="${applicationName}"

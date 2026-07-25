@@ -6,6 +6,8 @@ import 'core/theme/app_theme.dart';
 import 'features/splash/splash_screen.dart';
 import 'models/love_profile.dart';
 import 'services/storage_service.dart';
+import 'services/chat_preferences_service.dart';
+import 'services/chat_reaction_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -21,6 +23,8 @@ Future<void> main() async {
   Hive.registerAdapter(LoveProfileAdapter());
 
   await StorageService.init();
+  await ChatPreferencesService.init();
+  await ChatReactionService.init();
 
   runApp(const SoulSyncApp());
 }

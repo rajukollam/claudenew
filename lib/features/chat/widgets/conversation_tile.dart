@@ -73,6 +73,13 @@ class _ConversationTileState extends State<ConversationTile> {
               border: Border.all(
                 color: AppColors.border,
               ),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.16),
+                  blurRadius: 14,
+                  offset: const Offset(0, 6),
+                ),
+              ],
             ),
             child: Row(
               children: [

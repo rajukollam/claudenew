@@ -56,6 +56,28 @@ class _ChatListScreenState extends State<ChatListScreen>
       child: Column(
         children: [
           Padding(
+            padding: const EdgeInsets.fromLTRB(20, 24, 20, 4),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Messages', style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
+                      const SizedBox(height: 3),
+                      const Text('Your private space together', style: TextStyle(color: Color(0xFF9CA3AF))),
+                    ],
+                  ),
+                ),
+                Container(
+                  width: 42, height: 42,
+                  decoration: BoxDecoration(color: Theme.of(context).colorScheme.primary.withValues(alpha: .14), shape: BoxShape.circle),
+                  child: const Icon(Icons.favorite_rounded),
+                ),
+              ],
+            ),
+          ),
+          Padding(
             padding: const EdgeInsets.fromLTRB(
               16,
               16,
@@ -70,6 +92,16 @@ class _ChatListScreenState extends State<ChatListScreen>
                     decoration: InputDecoration(
                       hintText: 'Search chats...',
                       prefixIcon: const Icon(Icons.search),
+                      suffixIcon: _searchController.text.isEmpty
+                          ? null
+                          : IconButton(
+                              tooltip: 'Clear search',
+                              icon: const Icon(Icons.close_rounded),
+                              onPressed: () {
+                                _searchController.clear();
+                                setState(() {});
+                              },
+                            ),
                       border: OutlineInputBorder(
                         borderRadius:
                             BorderRadius.circular(14),
@@ -151,11 +183,10 @@ class _ChatListScreenState extends State<ChatListScreen>
               child: Container(
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
-                  color: Theme.of(context)
-                      .colorScheme
-                      .primaryContainer,
+                  gradient: LinearGradient(colors: [Theme.of(context).colorScheme.primary.withValues(alpha: .26), Theme.of(context).colorScheme.secondary.withValues(alpha: .15)]),
                   borderRadius:
                       BorderRadius.circular(16),
+                  border: Border.all(color: Theme.of(context).colorScheme.primary.withValues(alpha: .22)),
                 ),
                 child: const Row(
                   children: [
@@ -249,8 +280,8 @@ class _ChatListScreenState extends State<ChatListScreen>
       lastMessage: chat.lastMessage,
       time: time,
       unreadCount: chat.unreadCount,
-      onTap: () {
-        Navigator.push(
+      onTap: () async {
+        final preferencesChanged = await Navigator.push<bool>(
           context,
           MaterialPageRoute(
             builder: (_) => ChatScreen(
@@ -260,6 +291,9 @@ class _ChatListScreenState extends State<ChatListScreen>
             ),
           ),
         );
+        if (preferencesChanged == true && mounted) {
+          setState(() => _chatListRefresh++);
+        }
       },
     );
   },

@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/chat_model.dart';
@@ -41,15 +43,6 @@ class ChatService {
   Future<List<ChatModel>> chatList(
     String currentUserId,
   ) async {
-    final authenticatedUserId = _supabase.auth.currentUser?.id;
-    print('chatList authenticated user id: $authenticatedUserId');
-    print('chatList requested user id: $currentUserId');
-    if (authenticatedUserId != currentUserId) {
-      throw StateError(
-        'Chat list user does not match the authenticated Supabase user.',
-      );
-    }
-
     final connections = await _supabase
         .from('connections')
         .select()
@@ -57,61 +50,9 @@ class ChatService {
           'user1_id.eq.$currentUserId,user2_id.eq.$currentUserId',
         );
 
-    print('chatList($currentUserId) raw query result: $connections');
-
-    final conversationIds = connections
-        .map((connection) => connection['conversation_id'])
-        .whereType<String>()
-        .toList();
-    print('chatList($currentUserId) conversation IDs: $conversationIds');
-
-    if (conversationIds.isEmpty) {
-      print('chatList($currentUserId) final chat list: []');
-      return <ChatModel>[];
-    }
-
-    final conversations = await _supabase
-        .from('conversations')
-        .select('id')
-        .inFilter('id', conversationIds);
-    print('chatList($currentUserId) raw conversations query: $conversations');
-
-    final memberships = await _supabase
-        .from('conversation_members')
-        .select('conversation_id, user_id')
-        .eq('user_id', currentUserId)
-        .inFilter('conversation_id', conversationIds);
-    print(
-      'chatList($currentUserId) raw conversation_members query: '
-      '$memberships',
-    );
-
-    final readableConversationIds = (conversations as List)
-        .map((conversation) => conversation['id'])
-        .whereType<String>()
-        .toSet();
-    final memberConversationIds = (memberships as List)
-        .map((membership) => membership['conversation_id'])
-        .whereType<String>()
-        .toSet();
-
     List<ChatModel> chats = [];
 
     for (final connection in connections) {
-      print(
-        'chatList($currentUserId) connection id=${connection['id']}, '
-        'conversation id=${connection['conversation_id']}',
-      );
-      final conversationId = connection['conversation_id'];
-      if (conversationId is! String ||
-          !readableConversationIds.contains(conversationId) ||
-          !memberConversationIds.contains(conversationId)) {
-        print(
-          'chatList($currentUserId) skipping connection ${connection['id']}: '
-          'conversation is not readable by or does not include the user.',
-        );
-        continue;
-      }
       final partnerId =
           connection['user1_id'] == currentUserId
               ? connection['user2_id']
@@ -158,36 +99,16 @@ class ChatService {
       );
     });
 
-    print(
-      'chatList($currentUserId) final chat list: '
-      '${chats.map((chat) => {
-            'connection_id': chat.connectionId,
-            'conversation_id': chat.chatId,
-            'partner_id': chat.partnerId,
-            'partner_name': chat.partnerName,
-          }).toList()}',
-    );
-    print('chatList($currentUserId): ${chats.length} connection(s) found');
     return chats;
   }
 
-  /// Re-fetch the chat models whenever a connection involving the user is
-  /// inserted or updated. `stream` emits an initial snapshot as well.
- Stream<List<ChatModel>> chatListStream(String currentUserId) async* {
-  // Initial load
-  yield await chatList(currentUserId);
-
-  // Realtime updates
-  yield* _supabase
-      .from('connections')
-      .stream(primaryKey: ['id'])
-      .map((rows) => rows.where(
-            (row) =>
-                row['user1_id'] == currentUserId ||
-                row['user2_id'] == currentUserId,
-          ).toList())
-      .asyncMap((_) => chatList(currentUserId));
-}
+  /// Realtime chat-list updates for the conversations screen.
+  Stream<List<ChatModel>> chatListStream(String currentUserId) {
+    return _supabase
+        .from('connections')
+        .stream(primaryKey: ['id'])
+        .asyncMap((_) => chatList(currentUserId));
+  }
 
   // =========================
   // LOAD MESSAGES (realtime)
@@ -198,37 +119,23 @@ class ChatService {
   Stream<List<MessageModel>> messages({
     required String currentUserId,
     required String partnerId,
-  }) async* {
-    print(
-      'messages stream created: currentUser=$currentUserId, '
-      'partner=$partnerId',
-    );
-    try {
-      final conversationId = await getConversationId(currentUserId, partnerId);
-      print('messages stream conversation ID: $conversationId');
+  }) {
+    return Stream.fromFuture(
+      getConversationId(currentUserId, partnerId),
+    ).asyncExpand((conversationId) {
       if (conversationId == null) {
-        yield <MessageModel>[];
-        return;
+        return Stream.value(<MessageModel>[]);
       }
 
-      await for (final rows in _supabase
+      return _supabase
           .from('messages')
           .stream(primaryKey: ['id'])
           .eq('conversation_id', conversationId)
-          .order('sent_at', ascending: false)) {
-        final messages = rows.map(MessageModel.fromMap).toList();
-        print(
-          'messages realtime event received: conversation=$conversationId, '
-          'messageCount=${messages.length}',
-        );
-        yield messages;
-      }
-    } finally {
-      print(
-        'messages stream disposed: currentUser=$currentUserId, '
-        'partner=$partnerId',
-      );
-    }
+          .order('sent_at', ascending: false)
+          .map(
+            (rows) => rows.map((e) => MessageModel.fromMap(e)).toList(),
+          );
+    });
   }
 
   // =========================
@@ -239,6 +146,12 @@ class ChatService {
     required String currentUserId,
     required String partnerId,
     required String text,
+    MessageModel? replyTo,
+    String? forwardedFromId,
+    String? attachmentUrl,
+    MessageAttachmentType attachmentType = MessageAttachmentType.none,
+    String? attachmentName,
+    int? attachmentSize,
   }) async {
     final conversationId = await getConversationId(
       currentUserId,
@@ -258,6 +171,16 @@ class ChatService {
       'sent_at': now.toIso8601String(),
       'delivered_to': [currentUserId],
       'seen_by': [currentUserId],
+      'reply_to_id': replyTo?.id,
+      'reply_text': replyTo?.text,
+      'reply_sender_id': replyTo?.senderId,
+      'forwarded_from_id': forwardedFromId,
+      'attachment_url': attachmentUrl,
+      'attachment_type': attachmentType == MessageAttachmentType.none
+          ? null
+          : attachmentType.name,
+      'attachment_name': attachmentName,
+      'attachment_size': attachmentSize,
     });
 
     final connection = await _getConnectionRow(
@@ -273,16 +196,108 @@ class ChatService {
     final currentCount = (unreadCounts[partnerId] ?? 0) as int;
     unreadCounts[partnerId] = currentCount + 1;
 
+    final previewText = attachmentType == MessageAttachmentType.image
+        ? '📷 Photo'
+        : attachmentType == MessageAttachmentType.file
+            ? '📄 ${attachmentName ?? 'Document'}'
+            : text;
+
     await _supabase
         .from('connections')
         .update({
-          'last_message': text,
+          'last_message': previewText,
           'last_message_time': now.toIso8601String(),
           'last_message_sender_id': currentUserId,
           'unread_counts': unreadCounts,
         })
         .eq('id', connection['id']);
   }
+
+  /// Uploads [file] to the `chat-attachments` storage bucket and sends it
+  /// as a message. [type] must be image or file (not none).
+  Future<void> sendAttachmentMessage({
+    required String currentUserId,
+    required String partnerId,
+    required File file,
+    required MessageAttachmentType type,
+    String caption = '',
+    String? fileName,
+  }) async {
+    final conversationId = await getConversationId(
+      currentUserId,
+      partnerId,
+    );
+
+    if (conversationId == null) {
+      throw Exception('No conversation found with this partner.');
+    }
+
+    final resolvedName = fileName ?? file.path.split(Platform.pathSeparator).last;
+    final fileSize = await file.length();
+
+    final storagePath =
+        '$conversationId/${DateTime.now().millisecondsSinceEpoch}_$resolvedName';
+
+    await _supabase.storage
+        .from('chat-attachments')
+        .upload(
+          storagePath,
+          file,
+          fileOptions: const FileOptions(upsert: true),
+        );
+
+    final attachmentUrl = _supabase.storage
+        .from('chat-attachments')
+        .getPublicUrl(storagePath);
+
+    await sendMessage(
+      currentUserId: currentUserId,
+      partnerId: partnerId,
+      text: caption,
+      attachmentUrl: attachmentUrl,
+      attachmentType: type,
+      attachmentName: resolvedName,
+      attachmentSize: fileSize,
+    );
+  }
+
+  /// Atomically adds/removes the caller's [emoji] for a message. The database
+  /// function prevents concurrent reactions from overwriting each other.
+  Future<void> toggleReaction({
+    required String messageId,
+    required String userId,
+    required String emoji,
+  }) async {
+    if (messageId.isEmpty || userId.isEmpty || emoji.isEmpty) {
+      throw ArgumentError('A message, user, and emoji are required for a reaction.');
+    }
+    await _supabase.rpc(
+      'toggle_message_reaction',
+      params: {
+        'p_message_id': messageId,
+        'p_user_id': userId,
+        'p_emoji': emoji,
+      },
+    );
+  }
+
+  Future<void> setPinned({required String messageId, required bool pinned}) =>
+      _supabase.from('messages').update({'pinned_at': pinned ? DateTime.now().toIso8601String() : null}).eq('id', messageId);
+
+  Future<void> deleteForEveryone(String messageId) =>
+      _supabase.from('messages').update({'deleted_at': DateTime.now().toIso8601String(), 'text': 'This message was deleted'}).eq('id', messageId);
+
+  Future<void> forwardMessage({required String currentUserId, required String partnerId, required MessageModel source}) =>
+      sendMessage(
+        currentUserId: currentUserId,
+        partnerId: partnerId,
+        text: source.text,
+        forwardedFromId: source.id,
+        attachmentUrl: source.attachmentUrl,
+        attachmentType: source.attachmentType,
+        attachmentName: source.attachmentName,
+        attachmentSize: source.attachmentSize,
+      );
 
   // =========================
   // DELIVERED / SEEN RECEIPTS

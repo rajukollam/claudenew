@@ -2,13 +2,10 @@ class ChatModel {
   final String chatId;
   final String connectionId;
   final String partnerId;
-
   final String partnerName;
   final String partnerPhoto;
-
   final String lastMessage;
   final DateTime? lastMessageAt;
-
   final int unreadCount;
 
   ChatModel({
@@ -22,18 +19,18 @@ class ChatModel {
     required this.unreadCount,
   });
 
-  factory ChatModel.fromMap(Map<String, dynamic> data) {
+  factory ChatModel.fromMap(Map<String, dynamic> map) {
     return ChatModel(
-      chatId: data['chat_id'] ?? '',
-      connectionId: data['connection_id'] ?? '',
-      partnerId: data['partner_id'] ?? '',
-      partnerName: data['partner_name'] ?? '',
-      partnerPhoto: data['partner_photo'] ?? '',
-      lastMessage: data['last_message'] ?? '',
-      lastMessageAt: data['last_message_time'] != null
-          ? DateTime.parse(data['last_message_time'])
+      chatId: map['chat_id'] ?? '',
+      connectionId: map['connection_id'] ?? '',
+      partnerId: map['partner_id'] ?? '',
+      partnerName: map['partner_name'] ?? '',
+      partnerPhoto: map['partner_photo'] ?? '',
+      lastMessage: map['last_message'] ?? '',
+      lastMessageAt: map['last_message_at'] != null
+          ? DateTime.parse(map['last_message_at'])
           : null,
-      unreadCount: data['unread_count'] ?? 0,
+      unreadCount: map['unread_count'] ?? 0,
     );
   }
 }
